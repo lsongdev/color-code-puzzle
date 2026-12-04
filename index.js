@@ -16,9 +16,9 @@ const state = loadProgress(storage);
 const ensureGame = () => currentTrack(state).game;
 const currentMode = () => state.mode;
 let saved = saveProgress(storage, state);
-function update() {
+function update(latest = false) {
   saved = saveProgress(storage, state);
-  render();
+  render(latest);
 }
 const el = (tag, className, text) => {
   const node = document.createElement(tag); if (className) node.className = className;
@@ -52,62 +52,117 @@ function historyRow(guess, mode, label) {
   return row;
 }
 
-function render() {
-  const app = document.querySelector('#app'); app.replaceChildren();
-  const game = ensureGame(), mode = currentMode();
+function button(className, label, action) {
+  const node = el('button', className, label);
+  node.type = 'button'; node.onclick = action; return node;
+}
+function heading(title, detail) {
+  const node = el('div', 'section-heading');
+  node.append(el('h2', '', title), el('span', 'micro', detail));
+  return node;
+}
+function restart() {
+  const game = ensureGame();
+  if (game.status === 'playing' && (game.guesses.length || game.selected.length) &&
+      !window.confirm('重新挑战将清除本关的猜测记录，确定继续？')) return;
+  if (retryLevel(state)) update(true);
+}
+function render(latest = true) {
+  const app = document.querySelector('#app');
+  const previousScroll = app.querySelector('.board-scroll')?.scrollTop ?? 0;
+  const focusKey = document.activeElement?.dataset?.focusKey;
+  const track = currentTrack(state), game = track.game, mode = currentMode();
   const remaining = game.maxAttempts - game.guesses.length;
   const shell = el('div', 'page-shell');
-  const header = el('header', 'hero');
-  header.innerHTML = '<div><p class="eyebrow">COLOR CODE</p><h1>密码破解</h1><p class="subtitle">破解颜色密码，逐关挑战你的推理能力。</p></div>';
-  const help = el('button', 'icon-button', '?'); help.type = 'button'; help.title = '查看规则'; help.setAttribute('aria-label', '查看游戏规则');
-  help.onclick = () => document.querySelector('#rules').showModal(); header.append(help); shell.append(header);
 
-  const switcher = el('div', 'mode-switch campaign-switch');
-  [['line', '简单', '逐格提示'], ['dots', '高级', '圆点统计']].forEach(([value, name, description]) => {
-    const track = state.tracks[value];
-    const btn = el('button', mode === value ? 'is-active' : '');
-    btn.type = 'button';
+  const header = el('header', 'game-header');
+  const brand = el('div', 'game-brand');
+  const logo = el('span', 'game-logo');
+  logo.setAttribute('aria-hidden', 'true');
+  for (const color of ['red', 'yellow', 'green', 'blue']) logo.append(el('i', 'logo-dot logo-dot--' + color));
+  const title = el('div', 'game-title');
+  title.append(el('p', 'eyebrow', 'COLOR CODE'), el('h1', '', '密码破解'));
+  brand.append(logo, title);
+  const help = button('quiet-button help-button', '玩法 ?', () => app.querySelector('#rules').showModal());
+  help.dataset.focusKey = 'help';
+  header.append(brand, help); shell.append(header);
+
+  const switcher = el('div', 'mode-switch');
+  switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', '难度模式');
+  for (const [value, name] of [['line', '简单模式'], ['dots', '高级模式']]) {
+    const btn = button('mode-option' + (mode === value ? ' is-active' : ''), '', () => {
+      if (value !== mode && switchMode(state, value)) update(true);
+    });
+    btn.dataset.focusKey = value;
     btn.setAttribute('aria-pressed', String(mode === value));
-    btn.append(el('strong', '', name), el('small', '', description), el('span', 'mode-progress', `已通关 ${clearedLevels(track)} 关`));
-    btn.onclick = () => { if (switchMode(state, value)) update(); };
+    btn.append(el('span', '', name), el('span', 'mode-count', '已通关 ' + clearedLevels(state.tracks[value])));
     switcher.append(btn);
-  });
+  }
   shell.append(switcher);
 
-  const panel = el('section', 'game-panel'), toolbar = el('div', 'toolbar'), identity = el('div', 'identity');
-  identity.append(el('span', 'mode-badge', mode === 'line' ? '简单' : '高级'));
-  identity.append(el('strong', 'level-title', `第 ${currentTrack(state).level} 关`)); toolbar.append(identity);
-  const attempts = el('div', 'attempts'); attempts.innerHTML = `<span>剩余机会</span><strong>${remaining}</strong><small>/ ${game.maxAttempts}</small>`;
-  toolbar.append(attempts); panel.append(toolbar);
-
-  const level = currentTrack(state).level;
-  const stageStart = Math.floor((level - 1) / 5) * 5 + 1;
-  const levelStrip = el('div', 'level-strip');
-  for (let i = stageStart; i < stageStart + 5; i++) {
-    const completed = i <= clearedLevels(currentTrack(state));
-    const marker = el('span', 'level-marker' + (completed ? ' is-cleared' : i === level ? ' is-current' : ''), completed ? '✓' : String(i));
-    marker.title = `第 ${i} 关 · ${completed ? '已通关' : i === level ? '当前关卡' : '未解锁'}`;
-    marker.setAttribute('aria-label', marker.title);
-    if (i === level) marker.setAttribute('aria-current', 'step');
-    levelStrip.append(marker);
+  const stage = el('section', 'stage-card');
+  stage.setAttribute('aria-label', '当前关卡');
+  const top = el('div', 'stage-top'), identity = el('div', 'stage-identity');
+  identity.append(el('span', 'stage-kicker', 'LEVEL'), el('strong', 'stage-number', String(track.level).padStart(2, '0')));
+  const attempts = el('div', 'attempts');
+  attempts.append(el('span', 'stage-kicker', '剩余机会'));
+  const count = el('div', 'attempt-count');
+  count.append(el('strong', '', String(remaining)), el('span', '', ' / ' + game.maxAttempts));
+  attempts.append(count);
+  const meter = el('div', 'attempt-meter'); meter.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < game.maxAttempts; i++) meter.append(el('i', i < remaining ? 'is-available' : ''));
+  attempts.append(meter); top.append(identity, attempts); stage.append(top);
+  const strip = el('div', 'level-strip');
+  const stageStart = Math.floor((track.level - 1) / 5) * 5 + 1;
+  for (let offset = 0; offset < 5; offset++) {
+    const i = stageStart + offset, complete = i <= clearedLevels(track);
+    const step = el('div', 'level-step' + (complete ? ' is-cleared' : i === track.level ? ' is-current' : ''));
+    step.append(el('span', 'level-marker', complete ? '✓' : String(i)));
+    step.title = '第 ' + i + ' 关 · ' + (complete ? '已通关' : i === track.level ? '当前关卡' : '未解锁');
+    step.setAttribute('aria-label', step.title);
+    if (i === track.level) step.setAttribute('aria-current', 'step');
+    strip.append(step);
   }
-  panel.append(levelStrip);
+  stage.append(strip); shell.append(stage);
 
-  const history = el('ol', 'history');
-  if (game.guesses.length) {
-    panel.append(el('div', 'section-label', '你的验证'));
-    game.guesses.forEach((guess, i) => history.append(historyRow(guess, mode, `#${i + 1}`)));
+  const workspace = el('div', 'workspace'), board = el('section', 'surface board');
+  board.append(heading('推理记录', game.guesses.length + ' / ' + game.maxAttempts + ' 次'));
+  const scroller = el('div', 'board-scroll'), history = el('ol', 'history');
+  game.guesses.forEach((guess, i) => {
+    const row = historyRow(guess, mode, String(i + 1).padStart(2, '0'));
+    if (i === game.guesses.length - 1) row.classList.add('is-latest');
+    history.append(row);
+  });
+  if (game.guesses.length) scroller.append(history);
+  else {
+    const empty = el('div', 'empty-state'), mystery = el('div', 'mystery-code');
+    mystery.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 4; i++) mystery.append(el('span', '', '?'));
+    empty.append(mystery, el('strong', '', '密码已锁定'), el('p', '', '选择四种不同的颜色开始推理'));
+    scroller.append(empty);
   }
-  if (!history.children.length) {
-    const empty = el('div', 'empty-state'); empty.innerHTML = '<span>◇</span><p>还没有验证记录<br><small>从下方选择四种不同颜色</small></p>'; panel.append(empty);
-  } else panel.append(history);
+  board.append(scroller, buildLegend(mode)); workspace.append(board);
+  const controls = el('section', 'surface controls');
+  if (game.status === 'playing') {
+    controls.append(heading('当前猜测', game.selected.length + ' / 4'));
+    renderPicker(controls);
+  } else renderResult(controls, game);
+  renderActions(controls, game);
+  workspace.append(controls); shell.append(workspace);
 
-  if (game.status !== 'playing') renderResult(panel, game);
-  else renderPicker(panel);
-  renderActions(panel, game);
-  const saveStatus = el('p', 'save-status', saved ? '进度已自动保存至此浏览器' : '无法保存进度，请检查浏览器存储设置');
-  saveStatus.setAttribute('role', 'status');
-  shell.append(panel, saveStatus, buildLegend(mode)); app.append(shell, buildRules());
+  const footer = el('div', 'game-footer');
+  const saveStatus = el('span', 'save-status' + (saved ? '' : ' is-error'), saved ? '✓ 进度已保存' : '无法保存进度');
+  saveStatus.setAttribute('role', 'status'); footer.append(saveStatus);
+  if (game.status === 'playing') {
+    const reset = button('quiet-button', '↻ 重新挑战', restart);
+    reset.dataset.focusKey = 'restart'; footer.append(reset);
+  }
+  shell.append(footer); app.replaceChildren(shell, buildRules());
+  scroller.scrollTop = latest ? scroller.scrollHeight : previousScroll;
+  if (focusKey) {
+    const next = [...app.querySelectorAll('[data-focus-key]')].find(node => node.dataset.focusKey === focusKey && !node.disabled);
+    if (next) next.focus({ preventScroll: true });
+  }
 }
 
 function renderResult(panel, game) {
@@ -118,45 +173,49 @@ function renderResult(panel, game) {
 }
 
 function renderPicker(panel) {
-  panel.append(el('div', 'section-label choose-label', '当前猜测 · 点击槽位可移除'));
-  const selected = ensureGame().selected;
-  const slots = el('div', 'slots');
+  const selected = ensureGame().selected, slots = el('div', 'slots');
   for (let i = 0; i < 4; i++) {
-    if (selected[i]) { const peg = colorPeg(selected[i], { button: true }); peg.onclick = () => { if (removeColor(state, i)) update(); }; slots.append(peg); }
-    else slots.append(el('span', 'slot', String(i + 1)));
+    if (selected[i]) {
+      const peg = colorPeg(selected[i], { button: true });
+      peg.setAttribute('aria-label', '移除' + COLOR_META[selected[i]].name + '色');
+      peg.dataset.focusKey = 'slot-' + i;
+      peg.onclick = () => { if (removeColor(state, i)) update(); };
+      slots.append(peg);
+    } else slots.append(el('span', 'slot', String(i + 1).padStart(2, '0')));
   }
-  panel.append(slots); const palette = el('div', 'palette');
+  panel.append(slots, el('p', 'picker-note', '点击色块可移除'));
+  const palette = el('div', 'palette');
+  palette.setAttribute('role', 'group'); palette.setAttribute('aria-label', '选择颜色');
   COLORS.forEach(color => {
-    const btn = colorPeg(color, { button: true }); btn.disabled = selected.includes(color) || selected.length === 4;
+    const btn = colorPeg(color, { button: true });
+    btn.dataset.focusKey = 'color-' + color;
+    btn.disabled = selected.includes(color) || selected.length === 4;
     btn.onclick = () => { if (selectColor(state, color)) update(); };
-    const item = el('div', 'palette-item'); item.append(btn, el('span', '', COLOR_META[color].name)); palette.append(item);
-  }); panel.append(palette);
+    const item = el('div', 'palette-item');
+    item.append(btn, el('span', '', COLOR_META[color].name)); palette.append(item);
+  });
+  panel.append(palette);
 }
-
 function renderActions(panel, game) {
   const actions = el('div', 'actions');
   if (game.status === 'playing') {
-    const submit = el('button', 'button button-primary', game.selected.length === 4 ? '提交验证 →' : `还需选择 ${4 - game.selected.length} 种颜色`);
-    submit.type = 'button'; submit.disabled = game.selected.length !== 4;
-    submit.onclick = () => { if (submitGuess(state)) update(); };
+    const submit = button('primary-action', '验证密码 →', () => { if (submitGuess(state)) update(true); });
+    submit.dataset.focusKey = 'submit'; submit.disabled = game.selected.length !== 4;
     actions.append(submit);
+  } else {
+    const won = game.status === 'won';
+    const next = button('primary-action', won ? '下一关 →' : '重试本关 ↻', () => {
+      if (won) { if (advanceLevel(state)) update(true); } else restart();
+    });
+    next.dataset.focusKey = 'next'; actions.append(next);
   }
-  const won = game.status === 'won';
-  const reset = el('button', 'button ' + (game.status === 'playing' ? 'button-secondary' : 'button-primary'), won ? '下一关 →' : game.status === 'lost' ? '重试本关' : '重新挑战本关');
-  reset.type = 'button';
-  reset.onclick = () => {
-    if (won) { if (advanceLevel(state)) update(); return; }
-    if (game.status === 'playing' && (game.guesses.length || game.selected.length) && !window.confirm('重新挑战将清除本关的猜测记录，确定继续？')) return;
-    if (retryLevel(state)) update();
-  };
-  actions.append(reset);
   panel.append(actions);
 }
 
 function buildLegend(mode) {
-  const section = el('section', 'legend'); section.append(el('h2', '', mode === 'line' ? '提示条说明' : '2 × 2 圆点说明'));
+  const section = el('section', 'legend'); section.setAttribute('aria-label', mode === 'line' ? '逐格提示说明' : '统计提示说明');
   const list = el('div', 'legend-list');
-  [['green', '✓', '颜色、位置都正确'], ['white', '↔', '颜色正确，位置错误'], ['black', '×', '密码中没有此颜色']].forEach(([kind, symbol, text]) => {
+  [['green', '✓', '位置正确'], ['white', '↔', '颜色正确，位置错'], ['black', '×', '颜色不存在']].forEach(([kind, symbol, text]) => {
     const item = el('div', 'legend-item'); item.append(el('span', `legend-mark legend-mark--${kind}`, symbol), el('span', '', text)); list.append(item);
   }); section.append(list); return section;
 }
