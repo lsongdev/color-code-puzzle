@@ -30,8 +30,8 @@ body.puzzle-page-body {
   padding-inline: 0;
 }
 
-.puzzle-page-body.is-standalone #subscribe { display: none; }
-@media (display-mode: standalone) { .puzzle-page-body #subscribe { display: none; } }
+.puzzle-page-body.is-standalone :is(#subscribe, footer.site-footer) { display: none; }
+@media (display-mode: standalone) { .puzzle-page-body :is(#subscribe, footer.site-footer) { display: none; } }
 
 /* Keep the game independent of the site's shared component styles. */
 #app {

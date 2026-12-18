@@ -1,10 +1,10 @@
 const PREFIX = 'color-code-puzzle-';
-const CACHE = PREFIX + 'v1.4.0';
+const CACHE = PREFIX + 'v1.4.1';
 const APP = './index.html';
 const FILES = [
-  APP, './index.css?v=1.4.0', './index.js?v=1.4.0', './pwa.js?v=1.4.0',
-  './campaign.js', './game.js', './manifest.json?v=1.4.0',
-  './icons/color-code.svg', './icons/color-code-180.png', './icons/color-code-192.png', './icons/color-code-512.png',
+  APP, './index.css?v=1.4.1', './index.js?v=1.4.1', './pwa.js?v=1.4.1',
+  './campaign.js', './game.js', './manifest.json?v=1.4.1',
+  './icons/color-code.svg?v=2', './icons/color-code-180.png?v=2', './icons/color-code-192.png?v=2', './icons/color-code-512.png?v=2', './icons/color-code-maskable-512.png?v=2',
 ];
 const scope = new URL(self.registration.scope);
 const allowed = new Set(FILES.map(file => new URL(file, scope).href));
