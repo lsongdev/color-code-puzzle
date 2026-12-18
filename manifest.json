@@ -2,8 +2,24 @@
   "name": "密码破解 · Color Code",
   "short_name": "密码破解",
   "description": "双模式颜色密码破解闯关游戏",
-  "start_url": ".",
+  "start_url": "./",
   "display": "standalone",
   "theme_color": "#17191f",
-  "background_color": "#f3f0e9"
+  "background_color": "#f3f0e9",
+  "id": "./",
+  "scope": "./",
+  "icons": [
+    {
+      "src": "icons/color-code-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/color-code-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

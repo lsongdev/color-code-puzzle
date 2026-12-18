@@ -81,7 +81,7 @@ function render(latest = true) {
   logo.setAttribute('aria-hidden', 'true');
   for (const color of ['red', 'yellow', 'green', 'blue']) logo.append(el('i', 'logo-dot logo-dot--' + color));
   const title = el('div', 'game-title');
-  title.append(el('p', 'eyebrow', 'COLOR CODE'), el('h1', '', '密码破解'));
+  title.append(el('h1', '', '密码破解'));
   brand.append(logo, title);
   const help = button('quiet-button help-button', '玩法 ?', () => app.querySelector('#rules').showModal());
   help.dataset.focusKey = 'help';

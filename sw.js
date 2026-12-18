@@ -1,0 +1,36 @@
+const PREFIX = 'color-code-puzzle-';
+const CACHE = PREFIX + 'v1.4.0';
+const APP = './index.html';
+const FILES = [
+  APP, './index.css?v=1.4.0', './index.js?v=1.4.0', './pwa.js?v=1.4.0',
+  './campaign.js', './game.js', './manifest.json?v=1.4.0',
+  './icons/color-code.svg', './icons/color-code-180.png', './icons/color-code-192.png', './icons/color-code-512.png',
+];
+const scope = new URL(self.registration.scope);
+const allowed = new Set(FILES.map(file => new URL(file, scope).href));
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  const entry = event.request.mode === 'navigate' && url.origin === scope.origin &&
+    (url.pathname === scope.pathname || url.pathname === new URL(APP, scope).pathname);
+  if (!entry && !allowed.has(url.href)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      return await fetch(event.request);
+    } catch {
+      return (await cache.match(entry ? APP : event.request)) || Response.error();
+    }
+  })());
+});
